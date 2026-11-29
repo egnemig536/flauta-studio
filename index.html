@@ -142,6 +142,13 @@ input[type=search]{flex:1 1 200px;padding:10px 14px;border:2px solid var(--line)
 .cols.novid .side{display:none}
 .cols.novid .side:has(#fing.on){display:flex}
 @media (max-width:700px){.tabs .tl{display:none}.tabs .btn{padding:6px 12px;font-size:20px;line-height:1}}
+.fr{position:relative;height:48px;width:100%;margin-top:2px}
+.fr .fg{position:absolute;top:0;transform:translateX(-50%)}
+.fr .hd{position:absolute;top:34px;width:10px;height:8px;border-radius:50%;background:var(--ink);transform:rotate(-20deg)}
+.fr .st{position:absolute;top:16px;width:2px;height:22px;background:var(--ink)}
+.fr .bm{position:absolute;height:4px;background:var(--ink);border-radius:2px}
+.fr .dt1{position:absolute;top:33px;width:3px;height:3px;border-radius:50%;background:var(--ink)}
+.fr .tri{position:absolute;top:-6px;transform:translateX(-50%);font:600 13px Fredoka,system-ui,sans-serif;color:var(--ink)}
 .pzbar{display:flex;gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap}
 .pzc{font:inherit;font-size:14px;min-width:38px;height:34px;padding:0 8px;border-radius:999px;border:2px solid var(--line);background:#fff;cursor:pointer}
 .pzc[aria-pressed=true]{opacity:.35;text-decoration:line-through}
@@ -285,13 +292,15 @@ let SONGS = [], selN = new Set(), selR = new Set(), view = "tema", q = "";
 const NK = Object.keys(NOTES);
 function parseMelody(txt,w){
   return (txt||"").split("|").map(m=>m.trim()).filter(Boolean).map(m=>{
+    m=m.replace(/3\(([^)]*)\)/g,(_,inner)=>inner.trim().split(/\s+/).filter(Boolean).map(x=>x+".T").join(" "));
     const toks=m.split(/\s+/), arr=[];
     arr.rs=toks.includes("[:"); arr.re=toks.includes(":]");
     toks.forEach(t=>{
       if(t==="[:"||t===":]") return;
+      let tri=false; if(/\.T$/.test(t)){ tri=true; t=t.slice(0,-2)+".1"; }
       const br=t.endsWith(","); t=t.replace(/,$/,""); const k=t.lastIndexOf("."), n=/^[rs]$/i.test(t.slice(0,k))?"·":normNote(t.slice(0,k)), d=+t.slice(k+1);
       if(k<1||!n||!(d>0)){ w(`melody: "${t}" no es válido (usa Nota.duración, p. ej. Sol.2)`); return; }
-      arr.push({n,d,br});
+      arr.push({n,d:tri?4/3:d,br,tri});
     });
     return arr;
   });
@@ -420,6 +429,38 @@ const sym = d => ({1:SEMI_N,2:NS(HF+ST+FL),3:NS(HF+ST+FL,1),4:NS(HF+ST),6:NS(HF+
 const melOf = s => (s.voices===2 && voice===1) ? s.melody2 : s.melody;
 const usedNotes = m => [...new Set(m.flat().map(x=>x.n).filter(n=>n!=="·"))].sort((a,b)=>NK.indexOf(a)-NK.indexOf(b));
 const fv = n => FING[n] ? `<div class="fn">${pill(n)}<div class="fv">${[...FING[n]].map((c,j)=>`<i class="${j===0?"t ":""}${c==="1"?"c":""}"></i>`).join("")}</div></div>` : pill(n);
+/* figuras de abajo: barras entre corcheas y semicorcheas; las cortan silencios, negras y el cambio de compás */
+function figRow(m,tot){
+  const cen=p=>(p.c0+p.c1)/2, beamable=x=>x.n!=="·"&&(x.tri||x.d===1||x.d===2||x.d===3);
+  const pos=[]; let c=0; m.forEach(x=>{ pos.push({x,c0:c/tot*100,c1:(c+x.d)/tot*100}); c+=x.d; });
+  let out="", i=0;
+  const single=p=>`<div class="fg" style="left:${cen(p)}%">${sym(p.x.d)}</div>`;
+  while(i<pos.length){
+    if(!beamable(pos[i].x)){ out+=single(pos[i]); i++; continue; }
+    let j=i; while(j+1<pos.length && beamable(pos[j+1].x)) j++;
+    const grp=pos.slice(i,j+1);
+    out+= (grp.length===1 && !grp[0].x.tri) ? single(grp[0]) : beamGroup(grp,cen);
+    i=j+1;
+  }
+  return `<div class="fr">${out}</div>`;
+}
+function beamGroup(grp,cen){
+  let h="";
+  grp.forEach(p=>{ const c=cen(p);
+    h+=`<i class="hd" style="left:calc(${c}% - 5px)"></i><i class="st" style="left:calc(${c}% + 4px)"></i>`;
+    if(p.x.d===3) h+=`<i class="dt1" style="left:calc(${c}% + 9px)"></i>`;
+  });
+  const a=cen(grp[0]), b=cen(grp[grp.length-1]);
+  h+=`<i class="bm" style="left:calc(${a}% + 4px);width:calc(${b-a}%);top:8px"></i>`;
+  grp.forEach((p,k)=>{ if(p.x.d!==1) return; const c=cen(p), prev=grp[k-1], next=grp[k+1];
+    if(prev&&prev.x.d===1) h+=`<i class="bm" style="left:calc(${cen(prev)}% + 4px);width:calc(${c-cen(prev)}%);top:14px"></i>`;
+    else if(next&&next.x.d===1) h+=`<i class="bm" style="left:calc(${c}% + 4px);width:calc(${cen(next)-c}%);top:14px"></i>`;
+    else if(next) h+=`<i class="bm" style="left:calc(${c}% + 4px);width:10px;top:14px"></i>`;
+    else if(prev) h+=`<i class="bm" style="left:calc(${c}% + 4px - 10px);width:10px;top:14px"></i>`;
+  });
+  if(grp[0].x.tri) h+=`<b class="tri" style="left:calc(${(a+b)/2}%)">3</b>`;
+  return h;
+}
 function colorScore(s,pw){
   const mel = melOf(s);
   if(!mel.length) return `<p class="nofile">La partitura de colores de la voz ${voice+1} todavía no está disponible.</p>`;
@@ -429,8 +470,8 @@ function colorScore(s,pw){
   const rpS='<div class="rp rs"><i class="tk"></i><i class="th"></i><span class="dt"><b></b><b></b></span></div>', rpE='<div class="rp re"><span class="dt"><b></b><b></b></span><i class="th"></i><i class="tk"></i></div>';
   const bars = mel.map(m=>{
     const tot=m.reduce((a,x)=>a+x.d,0);
-    return `<div class="cm${m.rs?" rs":""}${m.re?" re":""}" style="flex-grow:${tot}">${m.rs?rpS:""}<div class="ci"><div class="pl">${Array.from({length:Math.ceil(tot/(PZBU[s.meter]||4))},(_,i)=>`<span>${i+1}</span>`).join("")}</div><div class="mm">${m.map(x=>
-      `<div class="nt" style="flex:${x.d} 1 0">${blk(x)}<div class="sym" title="${x.d/2} tiempo(s)">${sym(x.d)}</div>${x.br?`<span class="br" title="Respira">💨</span>`:""}</div>`).join("")}</div></div>${m.re?rpE:""}</div>`;
+    const notes = m.map(x=>`<div class="nt" style="flex:${x.d} 1 0">${blk(x)}${x.br?`<span class="br" title="Respira">💨</span>`:""}</div>`).join("");
+    return `<div class="cm${m.rs?" rs":""}${m.re?" re":""}" style="flex-grow:${tot}">${m.rs?rpS:""}<div class="ci"><div class="pl">${Array.from({length:Math.ceil(tot/(PZBU[s.meter]||4))},(_,i)=>`<span>${i+1}</span>`).join("")}</div><div class="mm">${notes}</div>${figRow(m,tot)}</div>${m.re?rpE:""}</div>`;
   }).join("");
   return `${pw?`<h4>${esc(s.title)}</h4><div class="top"><span class="bd">${DIFF[s.difficulty]}</span><span class="bd">Compás ${esc(s.meter)}</span>${s.voices===2?`<span class="bd">Voz ${voice+1}</span>`:""}</div><div class="pn"><b>Cómo se tocan:</b>${usedNotes(mel).map(fv).join("")}</div>`:""}<div class="sc">${bars}</div><div class="lg">${sym(1)} ¼ de tiempo · ${sym(2)} medio tiempo · ${sym(3)} medio tiempo y medio · ${sym(4)} 1 tiempo · ${sym(6)} 1 tiempo y medio · ${sym(8)} 2 tiempos · ${sym(16)} 4 tiempos · 💨 respira · 🤫 silencio · ‖: :‖ se repite</div><div class="pf">Flauta Studio · Escuela de Flauta</div>`;
 }
