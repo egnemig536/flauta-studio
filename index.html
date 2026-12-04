@@ -292,13 +292,26 @@ let SONGS = [], selN = new Set(), selR = new Set(), view = "tema", q = "";
 
 const NK = Object.keys(NOTES);
 function parseMelody(txt,w){
+  let carry=null;   /* ligadura que sigue al compás siguiente */
   return (txt||"").split("|").map(m=>m.trim()).filter(Boolean).map(m=>{
     m=m.replace(/3\(([^)]*)\)/g,(_,inner)=>inner.trim().split(/\s+/).filter(Boolean).map(x=>x+".T").join(" "));
     const toks=m.split(/\s+/), arr=[];
     arr.rs=toks.includes("[:"); arr.re=toks.includes(":]");
     toks.forEach(t=>{
       if(t==="[:"||t===":]") return;
-      if(t.includes("+") && !/^[rs]/i.test(t)){
+      /* ligadura entre compases: "Sol.2+" al final de un compás y "Sol.+4" al principio del siguiente */
+      let mC=t.match(/^(.+)\.\+(\d+)(,?)$/), mT=t.match(/^(.+)\.(\d+)\+(,?)$/);
+      if(mC){
+        const nm=normNote(mC[1]), dd=+mC[2];
+        if(!nm || !PZF[dd] || !carry){ w(`melody: "${t}" no es válido (la ligadura "${mC[1]}.+" debe venir de la nota anterior, con duración de figura)`); carry=null; return; }
+        arr.push({n:nm,d:dd,br:mC[3]===",",tieCont:true}); carry=null; return;
+      }
+      if(mT && !/^r\./i.test(t)){
+        const nm=normNote(mT[1]), dd=+mT[2];
+        if(!nm || !PZF[dd]){ w(`melody: "${t}" no es válido (usa Nota.figura+ para ligar al compás siguiente)`); return; }
+        arr.push({n:nm,d:dd,br:mT[3]===",",tieNext:true}); carry=nm; return;
+      }
+      if(t.includes("+") && !/^r\./i.test(t)){
         const br0=t.endsWith(","), pr=t.replace(/,$/,"").split("+");
         const k0=pr[0].lastIndexOf("."), nm=normNote(pr[0].slice(0,k0));
         const parts=[+pr[0].slice(k0+1)].concat(pr.slice(1).map(Number));
